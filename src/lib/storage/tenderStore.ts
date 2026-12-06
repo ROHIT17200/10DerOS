@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import path from "path";
+import os from "os";
 import crypto from "crypto";
 import { connectToDatabase, isMongoConfigured } from "@/lib/db";
 import { TenderAnalysisModel } from "@/lib/models/TenderAnalysis";
@@ -33,7 +34,9 @@ export interface StoredTenderRecord extends StoredTenderSummary {
   extraction: TenderExtractionResult;
 }
 
-const LOCAL_DIR = path.join(process.cwd(), ".local-data", "tenders");
+const LOCAL_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "10deros-data", "tenders")
+  : path.join(process.cwd(), ".local-data", "tenders");
 
 async function ensureLocalDir() {
   await fs.mkdir(LOCAL_DIR, { recursive: true });
@@ -145,23 +148,27 @@ export async function saveTenderAnalysis(params: {
 }
 
 async function readLocalSummaries(userId?: string): Promise<StoredTenderSummary[]> {
-  await ensureLocalDir();
-  const files = await fs.readdir(LOCAL_DIR);
-  const results: StoredTenderSummary[] = [];
-  for (const file of files) {
-    if (!file.endsWith(".json")) continue;
-    try {
-      const raw = await fs.readFile(path.join(LOCAL_DIR, file), "utf-8");
-      const parsed = JSON.parse(raw) as StoredTenderRecord;
-      if (userId && parsed.userId !== userId) continue;
-      const { extraction: _omit, ...summary } = parsed;
-      void _omit;
-      results.push({ ...summary, storageMode: "local_fallback" });
-    } catch {
-      // ignore corrupted file
+  try {
+    await ensureLocalDir();
+    const files = await fs.readdir(LOCAL_DIR);
+    const results: StoredTenderSummary[] = [];
+    for (const file of files) {
+      if (!file.endsWith(".json")) continue;
+      try {
+        const raw = await fs.readFile(path.join(LOCAL_DIR, file), "utf-8");
+        const parsed = JSON.parse(raw) as StoredTenderRecord;
+        if (userId && parsed.userId !== userId) continue;
+        const { extraction: _omit, ...summary } = parsed;
+        void _omit;
+        results.push({ ...summary, storageMode: "local_fallback" });
+      } catch {
+        // ignore corrupted file
+      }
     }
+    return results;
+  } catch {
+    return [];
   }
-  return results;
 }
 
 async function seedDemoSampleTender(): Promise<StoredTenderSummary> {
@@ -364,6 +371,32 @@ export async function getTenderAnalysisById(
     if (userId && parsed.userId !== userId) return null;
     return { ...parsed, storageMode: "local_fallback" };
   } catch {
+    if (
+      tenderId === DEMO_SAMPLE_TENDER_ID &&
+      (!userId || userId === "demo_sales_engineer")
+    ) {
+      const extraction = buildDemoSeedExtraction();
+      const metrics = computeDenormalizedMetrics(extraction);
+      const uploadedFiles = extraction.sourceFilesInventory.map((f) => ({
+        fileName: f.fileName,
+        mimeType: f.fileType === "image" ? "image/png" : "application/pdf",
+        sizeBytes: 420 * 1024,
+      }));
+      return {
+        tenderId: DEMO_SAMPLE_TENDER_ID,
+        userId: "demo_sales_engineer",
+        userEmail: "sales.engineer@10deros.local",
+        packName: "MIDC/WTP-PHASE2/2026/048 (Sample Demo Pack)",
+        fileCount: uploadedFiles.length,
+        uploadedFiles,
+        modelUsed: "gemini-3.0-flash",
+        processingMs: 14200,
+        ...metrics,
+        extraction,
+        createdAt: new Date().toISOString(),
+        storageMode: "local_fallback",
+      };
+    }
     return null;
   }
 }

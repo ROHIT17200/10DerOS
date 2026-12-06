@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import fs from "fs/promises";
 import path from "path";
+import os from "os";
 import crypto from "crypto";
 import { connectToDatabase, isMongoConfigured } from "@/lib/db";
 import { UserModel } from "@/lib/models/User";
@@ -21,7 +22,9 @@ interface LocalUserRecord extends SessionUser {
   createdAt: string;
 }
 
-const LOCAL_USERS_FILE = path.join(process.cwd(), ".local-data", "users.json");
+const LOCAL_USERS_FILE = process.env.VERCEL
+  ? path.join(os.tmpdir(), "10deros-data", "users.json")
+  : path.join(process.cwd(), ".local-data", "users.json");
 
 function getAuthSecret(): Uint8Array {
   const secret =
