@@ -241,7 +241,12 @@ export function WorkspaceDashboard({
                       </span>
                       <span className="text-[11px] text-slate-400 flex items-center gap-1 shrink-0">
                         <Clock className="w-3 h-3" />
-                        {new Date(t.createdAt).toLocaleDateString()}
+                        {new Intl.DateTimeFormat("en-GB", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                          timeZone: "UTC",
+                        }).format(new Date(t.createdAt))}
                       </span>
                     </div>
 
